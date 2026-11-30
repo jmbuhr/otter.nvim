@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.9](https://github.com/jmbuhr/otter.nvim/compare/v2.14.8...v2.14.9) (2026-11-30)
+
+
+### Bug Fixes
+
+* **diagnostics:** define module locally ([0c8ee9b](https://github.com/jmbuhr/otter.nvim/commit/0c8ee9b6744e499406ae7da7ca75e753a8ee0698))
+
 ## [2.14.8](https://github.com/jmbuhr/otter.nvim/compare/v2.14.7...v2.14.8) (2026-10-19)
 
 

@@ -23,6 +23,160 @@ local otterls = {}
 --- @return integer? client_id
 otterls.start = function(main_nr, completion)
   local main_uri = vim.uri_from_bufnr(main_nr)
+  local request_id = 0
+  local function handle_request(method, params, handler)
+    -- handle initialization first
+    if method == ms.initialize then
+      local completion_options
+      if completion then
+        completion_options = {
+          triggerCharacters = { "." },
+          resolveProvider = true,
+          completionItem = {
+            labelDetailsSupport = true,
+          },
+        }
+      else
+        completion_options = false
+      end
+      local initializeResult = {
+        capabilities = {
+          hoverProvider = true,
+          definitionProvider = true,
+          implementationProvider = true,
+          declarationProvider = true,
+          signatureHelpProvider = {
+            triggerCharacters = { "(", "," },
+            retriggerCharacters = {},
+          },
+          typeDefinitionProvider = true,
+          renameProvider = true,
+          referencesProvider = true,
+          documentSymbolProvider = true,
+          completionProvider = completion_options,
+          textDocumentSync = {
+            -- we don't do anything with this, yet
+            openClose = true,
+            change = 2, -- 0 none; -- 1 = full; 2 = incremental
+          },
+        },
+        serverInfo = {
+          name = "otter-ls",
+          version = "2.0.0",
+        },
+      }
+
+      -- default handler for initialize
+      handler(nil, initializeResult, params.context)
+      return
+    elseif params == nil then
+      -- can params be nil?
+      return
+    elseif method == ms.shutdown then
+      -- TODO: how do we actually stop otter-ls?
+      -- it's just a function in memory,
+      -- no external process
+      handler(nil, nil, params.context)
+      return
+    elseif method == ms.exit then
+      handler(nil, nil, params.context)
+      return
+    end
+
+    -- Neovim keeps a reference to the params table of a request
+    -- (ctx.params) and compares its position against the current
+    -- cursor when the response arrives (ctx_is_valid in vim.lsp.buf,
+    -- since Neovim 0.12). Mutating params in place makes that check
+    -- fail, so hover/definition responses get silently dropped.
+    -- Work on a copy instead.
+    params = vim.deepcopy(params)
+
+    -- container to pass additional information to otter and the handlers
+    if params.otter == nil then
+      ---@type OtterParams
+      params.otter = {}
+    end
+
+    -- all other methods need to know the current language and
+    -- otter responsible for that language
+
+    -- lang can be explicitly passed to otter-ls
+    local lang = params.otter.lang
+    if lang == nil then
+      -- otherwise it is determined by position params
+      -- or cursor position if those are absent
+      local pos = nil
+      if params.position ~= nil then
+        pos = {
+          params.position.line + 1,
+          params.position.character,
+        }
+      end
+      lang, _, _, _, _ = keeper.get_current_language_context(main_nr, pos)
+    end
+
+    local otter_nr = keeper.rafts[main_nr].buffers[lang]
+    if otter_nr == nil then
+      -- if we don't have an otter for lang, there is nothing to be done
+      handler(nil, nil, params.context)
+      return
+    end
+
+    local otter_uri = vim.uri_from_bufnr(otter_nr)
+
+    -- get clients attached to otter buffer
+    local otterclients = vim.lsp.get_clients({ bufnr = otter_nr })
+    -- collect capabilities
+    local supports_method = false
+    for _, client in pairs(otterclients) do
+      if client:supports_method(method) then
+        supports_method = true
+      end
+    end
+    if not supports_method then
+      -- no server attached to the otter buffer supports this method
+      handler(nil, nil, params.context)
+      return
+    end
+
+    -- update the otter buffer of that language
+    local success = keeper.sync_raft(main_nr, lang)
+    if not success then
+      -- no otter buffer for lang
+      handler(nil, nil, params.context)
+      return
+    end
+
+    -- general modifications to params for all methods
+    params.textDocument = {
+      uri = otter_uri,
+    }
+    params.otter.main_nr = main_nr
+    params.otter.main_uri = main_uri
+    params.otter.otter_uri = otter_uri
+
+    -- special modifications to params
+    -- for some methods
+    if method == ms.textDocument_documentSymbol then
+      params.uri = otter_uri
+    elseif method == ms.textDocument_references then
+      params.context = {
+        includeDeclaration = true,
+      }
+    end
+    -- take care of potential indents
+    keeper.modify_position(params, main_nr, true, true)
+    -- send the request to the otter buffer
+    -- modification of the response is done by our handler
+    -- and then passed on to the default handler or user-defined handler
+    vim.lsp.buf_request(otter_nr, method, params, function(err, result, ctx)
+      if handlers[method] ~= nil then
+        err, result, ctx = handlers[method](err, result, ctx)
+      end
+      handler(err, result, ctx)
+    end)
+  end
+
   local client_id = vim.lsp.start({
     name = "otter-ls" .. "[" .. main_nr .. "]",
     capabilities = capabilities,
@@ -34,158 +188,27 @@ otterls.start = function(main_nr, completion)
         ---@param method string one of vim.lsp.protocol.Methods
         ---@param params table params passed from nvim with the request params are created when vim.lsp.buf.<method> is called and modified here to be used with the otter buffers
         ---@param handler lsp.Handler function(err, response, ctx) handler is a callback function that should be called with the result depending on the method it is either a user-defined handler (e.g. user's using telescope to list references) or the default vim.lsp.handlers[method] handler
-        ---@param _ function notify_reply_callback function. Not currently used
-        request = function(method, params, handler, _)
-          -- handle initialization first
+        ---@param notify_reply_callback function? called with the request id once the reply was delivered
+        ---@return boolean success
+        ---@return integer request_id
+        request = function(method, params, handler, notify_reply_callback)
+          request_id = request_id + 1
+          local id = request_id
+          local function reply(...)
+            handler(...)
+            if notify_reply_callback then
+              notify_reply_callback(id)
+            end
+          end
           if method == ms.initialize then
-            local completion_options
-            if completion then
-              completion_options = {
-                triggerCharacters = { "." },
-                resolveProvider = true,
-                completionItem = {
-                  labelDetailsSupport = true,
-                },
-              }
-            else
-              completion_options = false
-            end
-            local initializeResult = {
-              capabilities = {
-                hoverProvider = true,
-                definitionProvider = true,
-                implementationProvider = true,
-                declarationProvider = true,
-                signatureHelpProvider = {
-                  triggerCharacters = { "(", "," },
-                  retriggerCharacters = {},
-                },
-                typeDefinitionProvider = true,
-                renameProvider = true,
-                referencesProvider = true,
-                documentSymbolProvider = true,
-                completionProvider = completion_options,
-                textDocumentSync = {
-                  -- we don't do anything with this, yet
-                  openClose = true,
-                  change = 2, -- 0 none; -- 1 = full; 2 = incremental
-                },
-              },
-              serverInfo = {
-                name = "otter-ls",
-                version = "2.0.0",
-              },
-            }
-
-            -- default handler for initialize
-            handler(nil, initializeResult, params.context)
-            return
-          elseif params == nil then
-            -- can params be nil?
-            return
-          elseif method == ms.shutdown then
-            -- TODO: how do we actually stop otter-ls?
-            -- it's just a function in memory,
-            -- no external process
-            handler(nil, nil, params.context)
-            return
-          elseif method == ms.exit then
-            handler(nil, nil, params.context)
-            return
+            handle_request(method, params, reply)
+          else
+            -- reply asynchronously like a real server would, so that
+            -- callers have received the request id before the handler runs
+            vim.schedule(function() handle_request(method, params, reply) end)
           end
-
-          -- Neovim keeps a reference to the params table of a request
-          -- (ctx.params) and compares its position against the current
-          -- cursor when the response arrives (ctx_is_valid in vim.lsp.buf,
-          -- since Neovim 0.12). Mutating params in place makes that check
-          -- fail, so hover/definition responses get silently dropped.
-          -- Work on a copy instead.
-          params = vim.deepcopy(params)
-
-          -- container to pass additional information to otter and the handlers
-          if params.otter == nil then
-            ---@type OtterParams
-            params.otter = {}
-          end
-
-          -- all other methods need to know the current language and
-          -- otter responsible for that language
-
-          -- lang can be explicitly passed to otter-ls
-          local lang = params.otter.lang
-          if lang == nil then
-            -- otherwise it is determined by position params
-            -- or cursor position if those are absent
-            local pos = nil
-            if params.position ~= nil then
-              pos = {
-                params.position.line + 1,
-                params.position.character,
-              }
-            end
-            lang, _, _, _, _ = keeper.get_current_language_context(main_nr, pos)
-          end
-
-          local otter_nr = keeper.rafts[main_nr].buffers[lang]
-          if otter_nr == nil then
-            -- if we don't have an otter for lang, there is nothing to be done
-            handler(nil, nil, params.context)
-            return
-          end
-
-          local otter_uri = vim.uri_from_bufnr(otter_nr)
-
-          -- get clients attached to otter buffer
-          local otterclients = vim.lsp.get_clients({ bufnr = otter_nr })
-          -- collect capabilities
-          local supports_method = false
-          for _, client in pairs(otterclients) do
-            if client:supports_method(method) then
-              supports_method = true
-            end
-          end
-          if not supports_method then
-            -- no server attached to the otter buffer supports this method
-            handler(nil, nil, params.context)
-            return
-          end
-
-          -- update the otter buffer of that language
-          local success = keeper.sync_raft(main_nr, lang)
-          if not success then
-            -- no otter buffer for lang
-            handler(nil, nil, params.context)
-            return
-          end
-
-          -- general modifications to params for all methods
-          params.textDocument = {
-            uri = otter_uri,
-          }
-          params.otter.main_nr = main_nr
-          params.otter.main_uri = main_uri
-          params.otter.otter_uri = otter_uri
-
-          -- special modifications to params
-          -- for some methods
-          if method == ms.textDocument_documentSymbol then
-            params.uri = otter_uri
-          elseif method == ms.textDocument_references then
-            params.context = {
-              includeDeclaration = true,
-            }
-          end
-          -- take care of potential indents
-          keeper.modify_position(params, main_nr, true, true)
-          -- send the request to the otter buffer
-          -- modification of the response is done by our handler
-          -- and then passed on to the default handler or user-defined handler
-          vim.lsp.buf_request(otter_nr, method, params, function(err, result, ctx)
-            if handlers[method] ~= nil then
-              err, result, ctx = handlers[method](err, result, ctx)
-            end
-            handler(err, result, ctx)
-          end)
+          return true, id
+        end,
         end,
         --- Handle notify events
         --- @param method string one of vim.lsp.protocol.Methods

@@ -13,18 +13,17 @@ M.setup = function(main_nr)
 
   local sync_diagnostics = function(args)
     if vim.tbl_contains(vim.tbl_values(keeper.rafts[main_nr].buffers), args.buf) then
-      vim.diagnostic.reset(nss[args.buf], main_nr)
-      local diags = args.data.diagnostics
-      if diags then
-        if OtterConfig.handle_leading_whitespace then
-          for _, diag in ipairs(diags) do
-            local offset = keeper.get_leading_offset(diag.lnum, main_nr)
-            diag.col = diag.col + offset
-            diag.end_col = diag.end_col + offset
-          end
+      -- DiagnosticChanged only reports the changed namespace, but all sources
+      -- for this language share one namespace in the main buffer.
+      local diags = vim.diagnostic.get(args.buf)
+      if OtterConfig.handle_leading_whitespace then
+        for _, diag in ipairs(diags) do
+          local offset = keeper.get_leading_offset(diag.lnum, main_nr)
+          diag.col = diag.col + offset
+          diag.end_col = diag.end_col + offset
         end
-        vim.diagnostic.set(nss[args.buf], main_nr, diags, {})
       end
+      vim.diagnostic.set(nss[args.buf], main_nr, diags, {})
     end
   end
 

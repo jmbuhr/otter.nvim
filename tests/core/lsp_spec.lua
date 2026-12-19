@@ -454,6 +454,21 @@ describe("LSP position translation", function()
   end)
 end)
 
+describe("completionItem/resolve", function()
+  it("preserves opaque completion data while restoring the main document URI", function()
+    local data = '{"attr":"hello"}'
+    local params = {
+      data = data,
+      textDocument = { uri = "file:///example.md.nix" },
+      otter = { main_uri = "file:///example.md", main_nr = 1 },
+    }
+    local _, response, ctx = handlers[ms.completionItem_resolve](nil, { data = data }, { params = params })
+    assert.equals(data, ctx.params.data)
+    assert.equals(data, response.data)
+    assert.equals("file:///example.md", ctx.params.textDocument.uri)
+  end)
+end)
+
 describe("otter-ls lifecycle", function()
   it("keeps client_id when activate runs repeatedly on same buffer", function()
     local bufnr = load_and_activate("03.md")

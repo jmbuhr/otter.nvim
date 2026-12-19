@@ -272,7 +272,7 @@ M[ms.completionItem_resolve] = function(err, response, ctx)
   if not response then
     return err, response, ctx
   end
-  if ctx.params.data ~= nil then
+  if type(ctx.params.data) == "table" then
     ctx.params.data.uri = ctx.params.otter.main_uri
   end
   ctx.params.textDocument.uri = ctx.params.otter.main_uri

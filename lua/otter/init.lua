@@ -183,8 +183,8 @@ M.activate = function(languages, completion, diagnostics, tsquery, preambles, po
           vim.fn.delete(otter_path)
         end
       end
-      -- remove otter buffer when main buffer is closed
-      api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+      -- BufDelete also fires when a tab plugin merely unlists the buffer.
+      api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
         buffer = main_nr,
         group = api.nvim_create_augroup("OtterAutocloseOnMainDelete" .. otter_nr, {}),
         callback = cleanup,
@@ -232,7 +232,7 @@ M.activate = function(languages, completion, diagnostics, tsquery, preambles, po
     ::continue::
   end
 
-  api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+  api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     buffer = main_nr,
     group = api.nvim_create_augroup("OtterRaftCleanup" .. main_nr, {}),
     callback = function()

@@ -35,7 +35,7 @@ M.setup = function(main_nr)
   })
   keeper.rafts[main_nr].diagnostics_group = group
 
-  api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+  api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
     buffer = main_nr,
     group = group,
     callback = function()

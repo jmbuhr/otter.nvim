@@ -84,6 +84,28 @@ local function get_otter_clients(main_nr)
   return clients
 end
 
+describe("unlisting a main buffer", function()
+  it("keeps embedded buffers and clients until the main buffer unloads", function()
+    local main = load_and_activate("03.md")
+    local raft = keeper.rafts[main]
+    local embedded = raft.buffers.javascript
+    local client = get_otter_clients(main)[1]
+    vim.bo[main].buflisted = false
+    assert.equals(raft, keeper.rafts[main])
+    assert.is_true(api.nvim_buf_is_loaded(embedded))
+    assert.equals(client.id, get_otter_clients(main)[1].id)
+    vim.bo[main].buflisted = true
+    vim.cmd("enew")
+    api.nvim_buf_delete(main, { unload = true, force = true })
+    assert.is_nil(keeper.rafts[main])
+    assert.is_false(api.nvim_buf_is_loaded(embedded))
+    assert.is_true(vim.wait(1000, function()
+      return #get_otter_clients(main) == 0
+    end))
+    cleanup(main)
+  end)
+end)
+
 describe("LSP position translation", function()
 
   describe("modify_position function", function()

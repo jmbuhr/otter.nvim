@@ -322,8 +322,8 @@ keeper.get_current_language_context = function(main_nr, position)
   row = row - 1 -- Convert to 0-indexed
 
   local parser = keeper.rafts[main_nr].parser
-  -- Ensure the tree is fully parsed including injections
-  parser:parse(true)
+  -- Only injections intersecting the requested row can affect this lookup.
+  parser:parse({ row, row + 1 })
 
   -- Use language_for_range to find the language at the cursor position
   -- This handles nested injections automatically
@@ -699,8 +699,8 @@ keeper.get_language_lines_around_cursor = function()
   end
 
   local parser = keeper.rafts[main_nr].parser
-  -- Ensure the tree is fully parsed including injections
-  parser:parse(true)
+  -- Only injections intersecting the cursor row can affect this lookup.
+  parser:parse({ row, row + 1 })
 
   -- Use language_for_range to find the language at the cursor position
   local lang_tree = parser:language_for_range({ row, col, row, col })

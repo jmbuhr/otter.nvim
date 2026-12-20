@@ -234,6 +234,23 @@ describe("code extraction", function()
   end)
 
   describe("language context detection", function()
+    it("finds a shifted multiline injection away from the cursor after an edit", function()
+      local bufnr = load_and_activate("03.md")
+      api.nvim_win_set_cursor(0, { 7, 0 })
+      api.nvim_buf_set_lines(bufnr, 0, 0, false, { "", "" })
+      assert.is_nil(keeper.get_current_language_context(bufnr))
+
+      -- JavaScript inside an HTML script tag in Markdown, shifted down two rows.
+      local pos = { 39, 6 }
+      local lang = keeper.get_current_language_context(bufnr, pos)
+      assert.equals("javascript", lang)
+      api.nvim_win_set_cursor(0, pos)
+      local code = keeper.get_language_lines_around_cursor()
+      assert.matches("hello world'", code)
+      assert.matches("hello world2", code)
+      cleanup(bufnr)
+    end)
+
     it("detects language at cursor position", function()
       local bufnr = load_and_activate("minimal.md")
       assert.is_not_nil(keeper.rafts[bufnr], "raft should exist")

@@ -40,7 +40,8 @@ end
 ---@field otterls OtterLSInfo
 ---@field diagnostics_namespaces integer[]
 ---@field diagnostics_group integer?
----@field last_changetick integer?
+---@field last_changetick integer? changedtick of the extracted code chunks
+---@field synced_ticks table<string, integer> changedtick written to each language buffer
 ---@field code_chunks table<string, CodeChunk[]>
 
 ---@class OtterLSInfo
@@ -514,11 +515,12 @@ keeper.sync_raft = function(main_nr, language)
   if not keeper.has_raft(main_nr) then
     return "no_raft"
   end
-  local all_code_chunks
+  local raft = keeper.rafts[main_nr]
   local changetick = api.nvim_buf_get_changedtick(main_nr)
-  if keeper.rafts[main_nr].last_changetick == changetick then
-    all_code_chunks = keeper.rafts[main_nr].code_chunks
-    return "success"
+  -- Extraction covers the whole document, but a request may write only one language.
+  if raft.last_changetick ~= changetick then
+    raft.code_chunks = keeper.extract_code_chunks(main_nr)
+    raft.last_changetick = changetick
   end
 
   ---@param callback function
@@ -542,8 +544,6 @@ keeper.sync_raft = function(main_nr, language)
       -- Don't replay `callback`: it holds this otter buffer and this text. By the time it runs the
       -- buffer may be gone, or a newer sync may have written newer text. Sync again from the
       -- current text instead.
-      local raft = keeper.rafts[main_nr]
-      raft.last_changetick = nil
       vim.schedule(function()
         if keeper.rafts[main_nr] == raft and api.nvim_buf_is_valid(main_nr) then
           keeper.sync_raft(main_nr, language)
@@ -555,22 +555,12 @@ keeper.sync_raft = function(main_nr, language)
     end
   end
 
-  all_code_chunks = keeper.extract_code_chunks(main_nr)
-
-  keeper.rafts[main_nr].last_changetick = changetick
-  keeper.rafts[main_nr].code_chunks = all_code_chunks
-
-  local result
-  local langs
-  if language == nil then
-    langs = keeper.rafts[main_nr].languages
-  else
-    langs = { language }
-  end
+  local result = "success"
+  local langs = language and { language } or raft.languages
   for _, lang in ipairs(langs) do
-    local otter_nr = keeper.rafts[main_nr].buffers[lang]
-    if otter_nr ~= nil then
-      local code_chunks = all_code_chunks[lang]
+    local otter_nr = raft.buffers[lang]
+    if otter_nr ~= nil and raft.synced_ticks[lang] ~= changetick then
+      local code_chunks = raft.code_chunks[lang]
       if code_chunks ~= nil then
         local nmax = code_chunks[#code_chunks].range["to"][1] -- last code line
 
@@ -613,6 +603,9 @@ keeper.sync_raft = function(main_nr, language)
         result = do_with_maybe_texlock(function()
           api.nvim_buf_set_lines(otter_nr, 0, -1, false, {})
         end)
+      end
+      if result == "success" then
+        raft.synced_ticks[lang] = changetick
       end
     end
   end

@@ -84,6 +84,29 @@ local function get_otter_clients(main_nr)
   return clients
 end
 
+describe("per-language synchronization", function()
+  for _, target in ipairs({ "javascript", "all" }) do
+    it("updates stale buffers after a Lua-only sync followed by a sync of " .. target, function()
+      local main = load_and_activate("03.md", { "lua", "javascript" })
+      local buffers = keeper.rafts[main].buffers
+      api.nvim_buf_set_lines(main, 32, 33, false, { "    console.log('changed')" })
+      keeper.sync_raft(main, "lua")
+      local tick = api.nvim_buf_get_changedtick(buffers.lua)
+      keeper.sync_raft(main, "lua")
+      assert.equals(tick, api.nvim_buf_get_changedtick(buffers.lua))
+
+      if target == "all" then
+        keeper.sync_raft(main)
+      else
+        keeper.sync_raft(main, target)
+      end
+      local line = api.nvim_buf_get_lines(buffers.javascript, 32, 33, false)[1]
+      assert.matches("changed", line)
+      cleanup(main)
+    end)
+  end
+end)
+
 describe("LSP position translation", function()
 
   describe("modify_position function", function()

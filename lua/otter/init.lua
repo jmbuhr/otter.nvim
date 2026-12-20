@@ -124,6 +124,7 @@ M.activate = function(languages, completion, diagnostics, tsquery, preambles, po
     parser = parser,
     code_chunks = {},
     last_changetick = nil,
+    synced_ticks = {},
     otterls = {
       client_id = nil,
     },

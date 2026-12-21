@@ -126,7 +126,15 @@ otterls.start = function(main_nr, completion)
             lang, _, _, _, _ = keeper.get_current_language_context(main_nr, pos)
           end
 
-          local otter_nr = keeper.rafts[main_nr].buffers[lang]
+          local raft = keeper.rafts[main_nr]
+          if raft == nil then
+            -- the raft was removed (e.g. main buffer deleted), but another
+            -- plugin still holds this client and sent a request
+            handler(nil, nil, params.context)
+            return
+          end
+
+          local otter_nr = raft.buffers[lang]
           if otter_nr == nil then
             -- if we don't have an otter for lang, there is nothing to be done
             handler(nil, nil, params.context)

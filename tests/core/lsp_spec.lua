@@ -483,6 +483,40 @@ describe("otter-ls lifecycle", function()
     assert.is_true(closed, "otter-ls client should be removed after main buffer closes")
     assert.is_nil(keeper.rafts[bufnr], "raft should be removed after main buffer closes")
   end)
+
+  it("answers a request with no result when the raft is gone", function()
+    local bufnr = load_and_activate("03.md")
+    local clients = get_otter_clients(bufnr)
+    assert.equals(1, #clients, "otter-ls client should be running")
+    local client = clients[1]
+
+    -- Other plugins (e.g. nvim-navic) can keep a reference to the client
+    -- and send a request after the main buffer's raft has been removed.
+    local raft = keeper.rafts[bufnr]
+    keeper.rafts[bufnr] = nil
+
+    local called, response_err, response_result = false, nil, nil
+    local ok, err = pcall(client.rpc.request, ms.textDocument_documentSymbol, {
+      textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+    }, function(e, result)
+      called, response_err, response_result = true, e, result
+    end)
+
+    if ok then
+      vim.wait(500, function()
+        return called
+      end, 10)
+    end
+    keeper.rafts[bufnr] = raft
+
+    assert.is_true(ok, "request should not error: " .. tostring(err))
+
+    assert.is_true(called, "handler should be called")
+    assert.is_nil(response_err)
+    assert.is_nil(response_result)
+
+    cleanup(bufnr)
+  end)
 end)
 
 describe("blink.cmp integration", function()

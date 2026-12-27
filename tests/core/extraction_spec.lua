@@ -1138,6 +1138,24 @@ fn main() {
     end)
   end)
 
+  -- Tests for a code block that runs to the end of the file (10.md)
+  describe("Code block at the end of the file from markdown (10.md)", function()
+    it("extracts the last code block", function()
+      local bufnr = load_and_activate("10.md")
+      assert.is_not_nil(keeper.rafts[bufnr], "raft should exist for md file")
+
+      local code_chunks = keeper.extract_code_chunks(bufnr)
+      assert.is_not_nil(code_chunks.lua, "should have lua chunks")
+      assert.equals(2, #code_chunks.lua)
+
+      local last_chunk = code_chunks.lua[2]
+      assert.are.same({ "local b = 2", "print(b)" }, last_chunk.text)
+      assert.are.same({ from = { 9, 0 }, to = { 10, 8 } }, last_chunk.range)
+
+      cleanup(bufnr)
+    end)
+  end)
+
   -- Test that verifies strip_wrapping_quotes is no longer needed
   -- by checking extraction works correctly without it
   describe("strip_wrapping_quotes removal verification", function()

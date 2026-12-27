@@ -178,6 +178,13 @@ keeper.extract_code_chunks = function(main_nr, target_lang, exclude_eval_false, 
         for _, region in ipairs(region_list) do
           local start_row, start_col, _, end_row, end_col, _ = unpack(region)
 
+          -- Treesitter end positions are exclusive, so a region that runs to the end of the
+          -- buffer ends at (line_count, 0). Clamp it to the end of the last line.
+          if end_row == line_count and end_col == 0 then
+            end_row = line_count - 1
+            end_col = #(api.nvim_buf_get_lines(main_nr, end_row, end_row + 1, false)[1] or "")
+          end
+
           -- Bounds checking: skip regions that are out of bounds
           -- This can happen when the parser has stale data during incomplete edits
           if start_row < 0 or end_row < 0 or start_row >= line_count or end_row >= line_count then

@@ -278,6 +278,17 @@ keeper.extract_code_chunks = function(main_nr, target_lang, exclude_eval_false, 
         end
       end
 
+      -- A region can start after the indentation of its first line, e.g. a heredoc
+      -- inside an indented block. Restore it so all lines share the same columns.
+      local row, col = chunk.range.from[1], chunk.range.from[2]
+      if col > 0 and #chunk.text > 1 then
+        local prefix = (api.nvim_buf_get_lines(main_nr, row, row + 1, false)[1] or ""):sub(1, col)
+        if prefix:match("^%s+$") then
+          chunk.text[1] = prefix .. chunk.text[1]
+          chunk.range.from[2] = 0
+        end
+      end
+
       local text = table.concat(chunk.text, "\n")
       if exclude_eval_false and string.find(text, "| *eval: *false") then
         text = ""

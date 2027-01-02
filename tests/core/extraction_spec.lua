@@ -1188,3 +1188,26 @@ fn main() {
     end)
   end)
 end)
+
+-- A region can start after the indentation of its first line, e.g. a heredoc
+-- inside an indented YAML block (#305). The custom injection reproduces that.
+describe("indented injection start (11.lua)", function()
+  it("keeps the first line aligned with the following ones", function()
+    vim.treesitter.query.set(
+      "lua",
+      "injections",
+      [[((do_statement body: (block) @injection.content)
+        (#set! injection.language "python")
+        (#set! injection.include-children))]]
+    )
+    local bufnr = load_and_activate("11.lua", { "python" })
+    local keeper = require("otter.keeper")
+
+    local chunk = keeper.extract_code_chunks(bufnr).python[1]
+    assert.are.same({ "local a = 1", "print(a)" }, chunk.text)
+    assert.are.same({ 1, 0 }, chunk.range.from)
+    assert.equals(2, chunk.leading_offset)
+
+    cleanup(bufnr)
+  end)
+end)
